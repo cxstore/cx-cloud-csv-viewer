@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CX Cloud CSV Viewer</title>
+<style>
+:root{color-scheme:dark;--bg:#080d18;--panel:#111a2b;--line:#26354b;--muted:#91a1b8;--blue:#5ba7ff}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 15% 0,#172943 0,transparent 38%),var(--bg);color:#f3f6fc;font:15px Inter,system-ui,Arial}
+main{max-width:980px;margin:auto;padding:30px 18px 60px}.top{display:flex;align-items:center;gap:12px;margin-bottom:26px}.logo{width:44px;height:44px;border-radius:14px;background:#dcecff;color:#101b2d;display:grid;place-items:center;font-weight:900;font-size:18px}.sub{color:var(--muted);font-size:13px;margin-top:3px}
+h1{font-size:24px;margin:0}h2{font-size:16px;margin:0 0 14px}.panel{background:linear-gradient(145deg,#141f32,#0e1726);border:1px solid var(--line);border-radius:20px;padding:22px;margin:16px 0;box-shadow:0 18px 55px #0003}
+label{display:block;color:#c5d0df;font-size:13px;margin:12px 0 7px}input[type=password],input[type=file]{width:100%;padding:13px;border:1px solid #34445b;background:#0a1220;color:#eaf1fc;border-radius:11px}
+button{background:var(--blue);border:0;color:#071323;padding:12px 18px;border-radius:11px;font-weight:750;cursor:pointer;margin-top:14px}button:disabled{opacity:.5;cursor:wait}
+.note{color:var(--muted);font-size:13px;line-height:1.6}.warning{border-left:3px solid #e2ad55;padding:10px 13px;background:#2a2419;color:#e8d8b8;border-radius:7px;font-size:13px;line-height:1.5}
+#status{margin-top:14px;color:#b8c9df;white-space:pre-wrap}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.stat{padding:15px;border:1px solid var(--line);border-radius:13px;background:#0b1422}.stat b{display:block;font-size:24px;margin-top:6px}.stat span{font-size:12px;color:var(--muted)}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:10px;border-bottom:1px solid var(--line)}th{color:#9fb3cd} .tablewrap{overflow:auto}
+.hidden{display:none}.pill{font-size:11px;color:#9ac8ff;background:#172e4c;padding:5px 8px;border-radius:30px}
+@media(max-width:560px){main{padding:20px 12px}.panel{padding:16px}.stats{grid-template-columns:1fr 1fr}.stat:last-child{grid-column:span 2}}
+</style></head>
+<body><main>
+<header class="top"><div class="logo">CX</div><div><h1>CX Cloud CSV Viewer</h1><div class="sub">Private, server-side CSV aggregate analysis</div></div><span class="pill" style="margin-left:auto">PRIVATE</span></header>
+<section class="panel">
+<h2>Admin access</h2>
+<label for="password">Dashboard password</label><input id="password" type="password" autocomplete="current-password" placeholder="Enter ADMIN_PASSWORD">
+<div class="note">Password is sent only to this server for the analysis request.</div>
+</section>
+<section class="panel">
+<h2>Analyze a CSV file</h2>
+<div class="warning">Privacy-first mode: this dashboard shows aggregate counts and safe numeric summaries only. It does not display rows, phone numbers, names, emails, or individual records. Only upload data you are authorized to process.</div>
+<label for="csv">CSV file</label><input id="csv" type="file" accept=".csv,text/csv">
+<button id="run">Analyze CSV</button><div id="status"></div>
+<div class="note">The file is processed temporarily on the server and deleted after analysis. Configure persistent server storage and sufficient disk space for large files. Your phone does not need to store the full CSV if you connect a supported server-side source later.</div>
+</section>
+<section id="results" class="hidden">
+<div class="panel"><h2>Dataset overview</h2><div class="stats">
+<div class="stat"><span>Total rows</span><b id="rows">—</b></div>
+<div class="stat"><span>Columns</span><b id="cols">—</b></div>
+<div class="stat"><span>File size</span><b id="size">—</b></div></div><p class="note" id="filename"></p><p class="note" id="privacy"></p></div>
+<div class="panel"><h2>Available non-sensitive columns</h2><div id="columnlist" class="note"></div></div>
+<div class="panel"><h2>Missing values</h2><div class="tablewrap"><table><thead><tr><th>Column</th><th>Missing</th></tr></thead><tbody id="missing"></tbody></table></div></div>
+<div class="panel"><h2>Numeric summary</h2><div class="tablewrap"><table><thead><tr><th>Column</th><th>Minimum</th><th>Maximum</th><th>Average</th></tr></thead><tbody id="numeric"></tbody></table></div></div>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const fmt=n=>Number(n).toLocaleString();
+$('run').onclick=async()=>{
+ const f=$('csv').files[0], p=$('password').value;
+ if(!p){$('status').textContent='Enter your dashboard password.';return}
+ if(!f){$('status').textContent='Choose a CSV file.';return}
+ $('run').disabled=true;$('status').textContent='Uploading and analyzing on the server… large files may take time.';$('results').classList.add('hidden');
+ try{
+  const form=new FormData();form.append('file',f);
+  const res=await fetch('/api/analyze',{method:'POST',headers:{'X-Admin-Password':p},body:form});
+  const data=await res.json();if(!res.ok)throw new Error(data.detail||'Analysis failed');
+  $('rows').textContent=fmt(data.rows);$('cols').textContent=fmt(data.columns);$('size').textContent=(data.size_bytes/1024**3).toFixed(2)+' GB';
+  $('filename').textContent=data.filename;$('privacy').textContent=data.privacy;
+  $('columnlist').textContent=data.column_names.length?data.column_names.join(' · '):'No non-sensitive column names to show.';
+  $('missing').innerHTML=data.missing_values.map(x=>`<tr><td></td><td>${fmt(x.missing)}</td></tr>`).join('');
+  [...$('missing').children].forEach((tr,i)=>tr.children[0].textContent=data.missing_values[i].column);
+  $('numeric').innerHTML=data.numeric_summary.map(x=>`<tr><td>${esc(x.column)}</td><td>${esc(x.min??'—')}</td><td>${esc(x.max??'—')}</td><td>${esc(x.average??'—')}</td></tr>`).join('');
+  if(!data.numeric_summary.length)$('numeric').innerHTML='<tr><td colspan="4">No eligible numeric columns found.</td></tr>';
+  if(!data.missing_values.length)$('missing').innerHTML='<tr><td colspan="2">No eligible columns found.</td></tr>';
+  $('results').classList.remove('hidden');$('status').textContent='Analysis complete. The uploaded temporary file has been deleted.';
+ }catch(e){$('status').textContent='Error: '+e.message}
+ finally{$('run').disabled=false}
+};
+function esc(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+</script></body></html>
